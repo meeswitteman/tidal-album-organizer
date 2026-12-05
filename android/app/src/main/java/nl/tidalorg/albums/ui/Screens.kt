@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +65,8 @@ import nl.tidalorg.albums.tidal.DeviceLogin
 import nl.tidalorg.albums.tidal.TidalImages
 import nl.tidalorg.albums.tidal.Track
 
+private val NoInsets = WindowInsets(0, 0, 0, 0)
+
 // ---------------- Inloggen ----------------
 
 @Composable
@@ -73,7 +78,7 @@ fun LoginScreen(library: Library) {
     var message by remember { mutableStateOf<String?>(null) }
 
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().systemBarsPadding().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -152,6 +157,7 @@ fun LibraryScreen(
                     Icon(AppIcons.Refresh, contentDescription = "Bijwerken")
                 }
             },
+            windowInsets = NoInsets, // Scaffold-padding bevat de statusbalk al
         )
         when (refreshState) {
             RefreshState.Running -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -275,6 +281,7 @@ fun AlbumScreen(
         TopAppBar(
             title = { Text(album.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, contentDescription = "Terug") } },
+            windowInsets = NoInsets, // Scaffold-padding bevat de statusbalk al
         )
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -348,7 +355,8 @@ private fun TrackRow(track: Track, current: Boolean, playing: Boolean, onClick: 
 fun MiniPlayer(player: PlayerConnection, albumCover: String?, onOpen: () -> Unit) {
     if (player.currentMediaId == null) return
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
-        Column {
+        // De app tekent tot de schermrand: houd de knoppen boven de navigatiebalk (terug/home)
+        Column(Modifier.navigationBarsPadding()) {
             player.error?.let {
                 Text(
                     it,
