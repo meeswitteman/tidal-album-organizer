@@ -1,4 +1,5 @@
 import sys
+import threading
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -6,7 +7,8 @@ from pathlib import Path
 from sqlalchemy import text, inspect as sa_inspect
 from .database import engine, SessionLocal
 from .models import Base
-from .services.album_store import normalize_duplicate_added_at
+from .services.album_store import normalize_duplicate_added_at, backfill_audio_modes
+from .services.tidal_service import tidal_service
 from .routers import auth, albums, tags, playlists, albumlists, tidal, progarchives
 
 Base.metadata.create_all(bind=engine)
@@ -49,9 +51,26 @@ with engine.connect() as _conn:
         _conn.execute(text("ALTER TABLE albums ADD COLUMN artist_mbid TEXT"))
         _conn.commit()
 
-# Data-correctie: extra Tidal-edities van een album erven de eerste importdatum
+# Data-correctie: extra Tidal-edities van dezelfde versie (stereo/Atmos)
+# erven de eerste importdatum
 with SessionLocal() as _db:
     normalize_duplicate_added_at(_db)
+
+
+def _backfill_audio_modes_then_normalize():
+    """Ontbrekende audio_modes ophalen bij Tidal (achtergrond, kost een
+    request per album) en daarna de importdatums opnieuw corrigeren."""
+    try:
+        if not tidal_service.is_logged_in():
+            return
+        with SessionLocal() as db:
+            if backfill_audio_modes(db, tidal_service.get_album_audio_modes):
+                normalize_duplicate_added_at(db)
+    except Exception as e:
+        print(f"audio_modes-backfill mislukt: {e}")
+
+
+threading.Thread(target=_backfill_audio_modes_then_normalize, daemon=True).start()
 
 app = FastAPI(title="Tidal Organizer", version="0.1.0")
 

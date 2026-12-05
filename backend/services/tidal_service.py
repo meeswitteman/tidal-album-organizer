@@ -1,6 +1,7 @@
 import time
 import requests
 import tidalapi
+from tidalapi.exceptions import ObjectNotFound
 from pathlib import Path
 from typing import Optional, List, Callable
 from ..data_dir import get_data_dir
@@ -138,6 +139,14 @@ class TidalService:
             if status != 401 or not self._refresh_and_save():
                 raise
         return self._resolve_stream_url(int(track_id))
+
+    def get_album_audio_modes(self, album_id: str) -> list:
+        """Audiomodi van een album; [] als het album niet (meer) bestaat."""
+        try:
+            album = self.session.album(int(album_id))
+        except ObjectNotFound:
+            return []
+        return list(getattr(album, "audio_modes", None) or [])
 
     def get_album_tracks(self, album_id: str) -> List[dict]:
         album = self.session.album(int(album_id))
