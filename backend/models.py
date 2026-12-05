@@ -41,6 +41,8 @@ class Tag(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, nullable=False, unique=True)
     color = Column(String, default="#6ee7b7")
+    # Tidal-playlist "#<naam>" in map "Album-tags" (zie services/tag_playlist_sync.py)
+    tidal_playlist_id = Column(String, nullable=True)
 
     albums = relationship("Album", secondary=album_tags, back_populates="tags")
 

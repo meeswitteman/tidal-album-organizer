@@ -9,6 +9,7 @@ from .database import engine, SessionLocal
 from .models import Base
 from .services.album_store import normalize_duplicate_added_at, backfill_audio_modes
 from .services.tidal_service import tidal_service
+from .services.tag_playlist_sync import reconcile_all as reconcile_all_tags
 from .routers import auth, albums, tags, playlists, albumlists, tidal, progarchives
 
 Base.metadata.create_all(bind=engine)
@@ -50,6 +51,9 @@ with engine.connect() as _conn:
     if "artist_mbid" not in _cols:
         _conn.execute(text("ALTER TABLE albums ADD COLUMN artist_mbid TEXT"))
         _conn.commit()
+    if "tidal_playlist_id" not in [c["name"] for c in sa_inspect(engine).get_columns("tags")]:
+        _conn.execute(text("ALTER TABLE tags ADD COLUMN tidal_playlist_id TEXT"))
+        _conn.commit()
 
 # Data-correctie: extra Tidal-edities van dezelfde versie (stereo/Atmos)
 # erven de eerste importdatum
@@ -57,20 +61,23 @@ with SessionLocal() as _db:
     normalize_duplicate_added_at(_db)
 
 
-def _backfill_audio_modes_then_normalize():
-    """Ontbrekende audio_modes ophalen bij Tidal (achtergrond, kost een
-    request per album) en daarna de importdatums opnieuw corrigeren."""
+def _startup_tidal_jobs():
+    """Achtergrondtaken bij opstarten die Tidal nodig hebben, na elkaar:
+    1. ontbrekende audio_modes ophalen (een request per album) en daarna de
+       importdatums opnieuw corrigeren;
+    2. tags als Tidal-playlists synchroniseren (voor de Android-app)."""
+    if not tidal_service.is_logged_in():
+        return
     try:
-        if not tidal_service.is_logged_in():
-            return
         with SessionLocal() as db:
             if backfill_audio_modes(db, tidal_service.get_album_audio_modes):
                 normalize_duplicate_added_at(db)
     except Exception as e:
         print(f"audio_modes-backfill mislukt: {e}")
+    reconcile_all_tags()
 
 
-threading.Thread(target=_backfill_audio_modes_then_normalize, daemon=True).start()
+threading.Thread(target=_startup_tidal_jobs, daemon=True).start()
 
 app = FastAPI(title="Tidal Organizer", version="0.1.0")
 

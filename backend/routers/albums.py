@@ -8,6 +8,7 @@ from ..models import Album, Tag, ProgArchivesArtist
 from ..schemas import AlbumResponse, AlbumDetail, AlbumNotesUpdate, SyncResult, ReimportResult, TagResponse
 from ..services.tidal_service import tidal_service
 from ..services.album_store import new_album
+from ..services.tag_playlist_sync import reconcile_tag
 from ..services.enrichment_service import get_wikipedia_info, get_musicbrainz_info, get_musicbrainz_url_rels, get_musicbrainz_artist_url_rels, fallback_review_links
 import asyncio
 
@@ -438,7 +439,7 @@ def update_notes(album_id: str, body: AlbumNotesUpdate, db: Session = Depends(ge
 
 
 @router.post("/{album_id}/tags/{tag_id}", response_model=AlbumResponse)
-def add_tag(album_id: str, tag_id: int, db: Session = Depends(get_db)):
+def add_tag(album_id: str, tag_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     album = db.query(Album).filter(Album.id == album_id).first()
     if not album:
         raise HTTPException(status_code=404, detail="Album not found")
@@ -449,11 +450,12 @@ def add_tag(album_id: str, tag_id: int, db: Session = Depends(get_db)):
         album.tags.append(tag)
         db.commit()
         db.refresh(album)
+        background_tasks.add_task(reconcile_tag, tag_id)
     return album
 
 
 @router.delete("/{album_id}/tags/{tag_id}", response_model=AlbumResponse)
-def remove_tag(album_id: str, tag_id: int, db: Session = Depends(get_db)):
+def remove_tag(album_id: str, tag_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     album = db.query(Album).filter(Album.id == album_id).first()
     if not album:
         raise HTTPException(status_code=404, detail="Album not found")
@@ -462,4 +464,5 @@ def remove_tag(album_id: str, tag_id: int, db: Session = Depends(get_db)):
         album.tags.remove(tag)
         db.commit()
         db.refresh(album)
+        background_tasks.add_task(reconcile_tag, tag_id)
     return album
