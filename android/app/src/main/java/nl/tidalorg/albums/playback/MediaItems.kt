@@ -11,13 +11,17 @@ import nl.tidalorg.albums.tidal.Track
 
 /**
  * Media-ID's, gedeeld door de telefoon-UI en Android Auto:
- *   root, fav, tag/<naam>, album/<albumId>, track/<albumId>/<trackId>
+ *   root, fav, artists, artist/<naam>, tags, tag/<naam>, album/<albumId>, track/<albumId>/<trackId>
+ * Root-tabbladen in Android Auto (max. 4): Favorieten, Artiesten, Tags.
  * Bij track-ID's is albumId het album uit de bibliotheek (niet per se het album van de
  * track zelf, zie terugval op beschikbare versie).
  */
 object MediaIds {
     const val ROOT = "root"
     const val FAVORITES = "fav"
+    const val ARTISTS = "artists"
+    const val TAGS = "tags"
+    fun artist(name: String) = "artist/$name"
     fun tag(name: String) = "tag/$name"
     fun album(id: String) = "album/$id"
     fun track(albumId: String, trackId: String) = "track/$albumId/$trackId"
@@ -25,6 +29,9 @@ object MediaIds {
     sealed interface Parsed {
         data object Root : Parsed
         data object Favorites : Parsed
+        data object Artists : Parsed
+        data object Tags : Parsed
+        data class ArtistId(val name: String) : Parsed
         data class TagId(val name: String) : Parsed
         data class AlbumId(val albumId: String) : Parsed
         data class TrackId(val albumId: String, val trackId: String) : Parsed
@@ -35,6 +42,9 @@ object MediaIds {
         return when (parts[0]) {
             ROOT -> Parsed.Root
             FAVORITES -> Parsed.Favorites
+            ARTISTS -> if (parts.size == 1) Parsed.Artists else null
+            TAGS -> if (parts.size == 1) Parsed.Tags else null
+            "artist" -> parts.getOrNull(1)?.let { Parsed.ArtistId(id.removePrefix("artist/")) }
             "tag" -> parts.getOrNull(1)?.let { Parsed.TagId(id.removePrefix("tag/")) }
             "album" -> parts.getOrNull(1)?.let { Parsed.AlbumId(it) }
             "track" -> if (parts.size == 3) Parsed.TrackId(parts[1], parts[2]) else null
@@ -57,21 +67,38 @@ object MediaItemFactory {
     fun favorites(count: Int): MediaItem =
         folder(MediaIds.FAVORITES, "Favorieten", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, "$count albums", childrenGrid = true)
 
+    fun artists(count: Int): MediaItem =
+        folder(MediaIds.ARTISTS, "Artiesten", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS, "$count artiesten")
+
+    fun tags(count: Int): MediaItem =
+        folder(MediaIds.TAGS, "Tags", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, "$count tags")
+
+    fun artist(context: Context, name: String, albums: List<Album>): MediaItem =
+        folder(
+            MediaIds.artist(name), name, MediaMetadata.MEDIA_TYPE_ARTIST,
+            if (albums.size == 1) "1 album" else "${albums.size} albums", childrenGrid = true,
+            artwork = albums.firstNotNullOfOrNull { it.cover }?.let { CoverProvider.uri(context, it) },
+        )
+
     fun tag(tag: Tag, count: Int): MediaItem =
         folder(MediaIds.tag(tag.name), "#${tag.name}", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, "$count albums", childrenGrid = true)
 
-    private fun folder(id: String, title: String, type: Int, subtitle: String? = null, childrenGrid: Boolean = false): MediaItem =
+    private fun folder(
+        id: String, title: String, type: Int, subtitle: String? = null,
+        childrenGrid: Boolean = false, artwork: Uri? = null,
+    ): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setSubtitle(subtitle)
+                    .setArtworkUri(artwork)
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(type)
                     .setExtras(Bundle().apply {
-                        if (childrenGrid) putInt(BROWSABLE_HINT, STYLE_GRID)
+                        putInt(BROWSABLE_HINT, if (childrenGrid) STYLE_GRID else STYLE_LIST)
                         putInt(PLAYABLE_HINT, STYLE_LIST)
                     })
                     .build()

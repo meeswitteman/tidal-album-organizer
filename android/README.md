@@ -2,8 +2,8 @@
 
 Eenvoudige app voor je Tidal-favorieten: start met de lijst favoriete albums (direct uit
 de lokale cache, op de achtergrond bijgewerkt), filtert door op een tag te tikken en speelt
-albums af (play/pause, vorige/volgende, track kiezen). In Android Auto: Favorieten en
-`#tags` → albums → tracks.
+albums af (play/pause, vorige/volgende, track kiezen). In Android Auto drie tabbladen:
+Favorieten (albums), Artiesten (A–Z, letterbalk op artiestnaam → albums) en Tags (`#tags` → albums); album → tracks.
 
 ## Tags
 De tags komen uit de desktop-app (TidalOrganizer). Die houdt in Tidal een playlistmap

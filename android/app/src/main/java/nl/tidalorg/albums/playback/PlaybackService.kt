@@ -24,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import nl.tidalorg.albums.MainActivity
+import nl.tidalorg.albums.data.ArtistIndex
 import nl.tidalorg.albums.data.Library
 import nl.tidalorg.albums.data.TagMatcher
 import nl.tidalorg.albums.playback.MediaIds.Parsed
@@ -121,6 +122,11 @@ class PlaybackService : MediaLibraryService() {
                 is Parsed.AlbumId -> library.album(p.albumId)?.let { MediaItemFactory.album(ctx, it) }
                 is Parsed.TrackId -> albumQueue(p.albumId).firstOrNull { it.mediaId == mediaId }
                 Parsed.Root -> MediaItemFactory.root()
+                is Parsed.TagId -> children(MediaIds.TAGS)?.firstOrNull { it.mediaId == mediaId }
+                is Parsed.ArtistId -> {
+                    val albums = ArtistIndex.albumsOf(library.snapshot.value.albums, p.name)
+                    if (albums.isEmpty()) null else MediaItemFactory.artist(ctx, p.name, albums)
+                }
                 else -> children(MediaIds.ROOT)?.firstOrNull { it.mediaId == mediaId }
             }
             item?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
@@ -169,9 +175,15 @@ class PlaybackService : MediaLibraryService() {
         private suspend fun children(parentId: String): List<MediaItem>? {
             val snap = library.snapshot.value
             return when (val p = MediaIds.parse(parentId)) {
-                Parsed.Root -> listOf(MediaItemFactory.favorites(snap.albums.size)) +
-                    snap.tags.map { tag -> MediaItemFactory.tag(tag, snap.albums.count { it.id in tag.albumIds }) }
+                Parsed.Root -> listOf(
+                    MediaItemFactory.favorites(snap.albums.size),
+                    MediaItemFactory.artists(ArtistIndex.group(snap.albums).size),
+                    MediaItemFactory.tags(snap.tags.size),
+                )
                 Parsed.Favorites -> snap.albums.map { MediaItemFactory.album(ctx, it) }
+                Parsed.Artists -> ArtistIndex.group(snap.albums).map { MediaItemFactory.artist(ctx, it.name, it.albums) }
+                is Parsed.ArtistId -> ArtistIndex.albumsOf(snap.albums, p.name).map { MediaItemFactory.album(ctx, it) }
+                Parsed.Tags -> snap.tags.map { tag -> MediaItemFactory.tag(tag, snap.albums.count { it.id in tag.albumIds }) }
                 is Parsed.TagId -> TagMatcher.filter(snap.albums, snap.tags, setOf(p.name)).map { MediaItemFactory.album(ctx, it) }
                 is Parsed.AlbumId -> albumQueue(p.albumId)
                 else -> null

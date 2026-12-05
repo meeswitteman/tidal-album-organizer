@@ -63,6 +63,10 @@ class PagingAndIdsTest {
         assertEquals(MediaIds.Parsed.AlbumId("42"), MediaIds.parse(MediaIds.album("42")))
         assertEquals(MediaIds.Parsed.TagId("topper"), MediaIds.parse(MediaIds.tag("topper")))
         assertEquals(MediaIds.Parsed.Favorites, MediaIds.parse(MediaIds.FAVORITES))
+        assertEquals(MediaIds.Parsed.Artists, MediaIds.parse(MediaIds.ARTISTS))
+        assertEquals(MediaIds.Parsed.Tags, MediaIds.parse(MediaIds.TAGS))
+        assertEquals(MediaIds.Parsed.ArtistId("AC/DC"), MediaIds.parse(MediaIds.artist("AC/DC")))
+        assertEquals(MediaIds.Parsed.TagId("d&b"), MediaIds.parse(MediaIds.tag("d&b")))
         assertEquals(MediaIds.Parsed.Root, MediaIds.parse(MediaIds.ROOT))
         assertEquals(null, MediaIds.parse("onzin"))
     }
