@@ -148,6 +148,44 @@ class TidalService:
             return []
         return list(getattr(album, "audio_modes", None) or [])
 
+    def find_available_version(
+        self, artist: Optional[str], title: Optional[str], num_tracks: Optional[int] = None
+    ) -> Optional[dict]:
+        """Zoek een beschikbare Tidal-versie met exact dezelfde artiest + titel.
+
+        Tidal haalt albums soms weg en brengt ze onder een nieuw ID opnieuw uit
+        (bv. de Frank Zappa-catalogus); favorieten blijven dan naar het oude,
+        onbeschikbare ID wijzen. Bij meerdere kandidaten wint de versie met
+        hetzelfde aantal tracks.
+        """
+        if not artist or not title:
+            return None
+        norm = lambda s: " ".join((s or "").lower().split())
+        res = self.session.search(f"{artist} {title}", models=[tidalapi.album.Album], limit=20)
+        matches = [
+            a for a in res.get("albums", [])
+            if norm(a.name) == norm(title) and a.artist and norm(a.artist.name) == norm(artist)
+        ]
+        if not matches:
+            return None
+        matches.sort(key=lambda a: 0 if num_tracks and a.num_tracks == num_tracks else 1)
+        return self._album_to_dict(matches[0])
+
+    def get_album_tracks_with_fallback(
+        self, album_id: str, artist: Optional[str], title: Optional[str], num_tracks: Optional[int] = None
+    ) -> tuple[List[dict], Optional[dict]]:
+        """Tracks van een album; is het album niet meer beschikbaar, dan die van
+        de beschikbare versie. Geeft (tracks, vervangend album of None) terug;
+        ([], None) als er geen beschikbare versie is."""
+        try:
+            return self.get_album_tracks(album_id), None
+        except ObjectNotFound:
+            pass
+        alt = self.find_available_version(artist, title, num_tracks)
+        if not alt:
+            return [], None
+        return self.get_album_tracks(alt["id"]), alt
+
     def get_album_tracks(self, album_id: str) -> List[dict]:
         album = self.session.album(int(album_id))
         tracks = album.tracks()

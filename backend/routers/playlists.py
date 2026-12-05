@@ -29,7 +29,9 @@ def create_playlist(body: PlaylistCreate, db: Session = Depends(get_db)):
     all_track_ids: List[int] = []
     for album in albums:
         try:
-            tracks = tidal_service.get_album_tracks(album.id)
+            tracks, _ = tidal_service.get_album_tracks_with_fallback(
+                album.id, album.artist, album.title, album.num_tracks
+            )
             all_track_ids.extend(int(t["id"]) for t in tracks)
         except Exception:
             continue

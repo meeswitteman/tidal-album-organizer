@@ -411,7 +411,15 @@ async def get_album(album_id: str, db: Session = Depends(get_db)):
 
     if tidal_service.is_logged_in():
         try:
-            detail.tracks = tidal_service.get_album_tracks(album_id)
+            tracks, alt = tidal_service.get_album_tracks_with_fallback(
+                album_id, album.artist, album.title, album.num_tracks
+            )
+            detail.tracks = tracks
+            if alt:
+                detail.tidal_unavailable = True
+                detail.tracks_source = {"id": alt["id"], "title": alt["title"], "tidal_url": alt["tidal_url"]}
+            elif not tracks:
+                detail.tidal_unavailable = True
         except Exception:
             pass
 

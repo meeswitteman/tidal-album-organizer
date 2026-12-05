@@ -209,6 +209,27 @@ export function AlbumDetail({ albumId, onClose }: Props) {
 
           </div>
 
+          {album.tidal_unavailable && (
+            <div className="border-t border-border px-4 py-3 text-xs text-muted">
+              {album.tracks_source ? (
+                <>
+                  Deze versie is niet meer beschikbaar op Tidal. De tracks hieronder komen uit de{" "}
+                  <a
+                    href={album.tracks_source.tidal_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent hover:underline"
+                  >
+                    beschikbare versie
+                  </a>
+                  .
+                </>
+              ) : (
+                "Dit album is niet meer beschikbaar op Tidal en er is geen vervangende versie gevonden."
+              )}
+            </div>
+          )}
+
           {/* Tracklist */}
           {album.tracks && album.tracks.length > 0 && (
             <div className="border-t border-border">
@@ -253,7 +274,7 @@ export function AlbumDetail({ albumId, onClose }: Props) {
                         {formatDuration(track.duration)}
                       </span>
                       <a
-                        href={`https://listen.tidal.com/album/${albumId}/track/${track.id}`}
+                        href={`https://listen.tidal.com/album/${album.tracks_source?.id ?? albumId}/track/${track.id}`}
                         target="_blank"
                         rel="noreferrer"
                         title="Open in Tidal"

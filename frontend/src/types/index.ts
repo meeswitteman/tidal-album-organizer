@@ -43,6 +43,8 @@ export interface AlbumDetail extends Album {
   review_links: ReviewLink[] | null;
   genres: string[] | null;
   tracks: Track[] | null;
+  tidal_unavailable: boolean;
+  tracks_source: { id: string; title: string; tidal_url: string } | null;
   progarchives_style: string | null;
   progarchives_country: string | null;
 }

@@ -48,6 +48,9 @@ class AlbumDetail(AlbumResponse):
     wikipedia_source: Optional[str] = None
     review_links: Optional[List[dict]] = None
     tracks: Optional[List[dict]] = None
+    # Album niet (meer) beschikbaar op Tidal; tracks komen dan uit tracks_source
+    tidal_unavailable: bool = False
+    tracks_source: Optional[dict] = None
     progarchives_style: Optional[str] = None
     progarchives_country: Optional[str] = None
 

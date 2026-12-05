@@ -203,8 +203,13 @@ def export_albumlist(list_id: int, body: AlbumListExport, db: Session = Depends(
 
     for item in al.items:
         try:
-            tracks = tidal_service.get_album_tracks(item.album_id)
+            a = item.album
+            tracks, _ = tidal_service.get_album_tracks_with_fallback(
+                item.album_id, a.artist if a else None, a.title if a else None, a.num_tracks if a else None
+            )
         except Exception:
+            continue
+        if not tracks:
             continue
 
         if body.mode == "full":
