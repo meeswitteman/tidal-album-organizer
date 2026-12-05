@@ -1,4 +1,5 @@
 import time
+import requests
 import tidalapi
 from pathlib import Path
 from typing import Optional, List, Callable
@@ -93,6 +94,50 @@ class TidalService:
                 break
             offset += page_size
         return [self._album_to_dict(a) for a in result]
+
+    def _refresh_and_save(self) -> bool:
+        """Vernieuw het access token met het refresh token en bewaar de sessie.
+
+        tidalapi ververst zelf alleen als Tidal precies "The token has expired."
+        teruggeeft; andere 401-varianten (o.a. op stream-endpoints) komen dan
+        ongefilterd door. Bovendien schrijft tidalapi een ververst token niet
+        terug naar het sessiebestand.
+        """
+        refresh_token = getattr(self.session, "refresh_token", None)
+        if not refresh_token:
+            return False
+        try:
+            if not self.session.token_refresh(refresh_token):
+                return False
+        except Exception:
+            return False
+        try:
+            self.session.save_session_to_file(SESSION_FILE)
+        except Exception:
+            pass
+        return True
+
+    def _resolve_stream_url(self, track_id: int) -> str:
+        track = self.session.track(track_id)
+        # playbackinfopostpaywall is de opvolger van het verouderde
+        # urlpostpaywall-endpoint (track.get_url()).
+        stream = track.get_stream()
+        if stream.is_bts:
+            manifest = stream.get_stream_manifest()
+            if manifest.urls and not manifest.is_encrypted:
+                return manifest.urls[0]
+        # MPD/versleutelde streams zijn niet direct afspeelbaar in <audio>;
+        # val terug op het oude endpoint.
+        return track.get_url()
+
+    def get_track_stream_url(self, track_id: str) -> str:
+        try:
+            return self._resolve_stream_url(int(track_id))
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else None
+            if status != 401 or not self._refresh_and_save():
+                raise
+        return self._resolve_stream_url(int(track_id))
 
     def get_album_tracks(self, album_id: str) -> List[dict]:
         album = self.session.album(int(album_id))

@@ -339,8 +339,7 @@ def get_track_stream_url(track_id: str):
     if not tidal_service.is_logged_in():
         raise HTTPException(status_code=401, detail="Not logged in to Tidal")
     try:
-        track = tidal_service.session.track(int(track_id))
-        url = track.get_url()
+        url = tidal_service.get_track_stream_url(track_id)
         return {"url": url}
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
