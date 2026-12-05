@@ -7,6 +7,7 @@ from ..database import get_db, SessionLocal
 from ..models import Album, Tag, ProgArchivesArtist
 from ..schemas import AlbumResponse, AlbumDetail, AlbumNotesUpdate, SyncResult, ReimportResult, TagResponse
 from ..services.tidal_service import tidal_service
+from ..services.album_store import new_album
 from ..services.enrichment_service import get_wikipedia_info, get_musicbrainz_info, get_musicbrainz_url_rels, get_musicbrainz_artist_url_rels, fallback_review_links
 import asyncio
 
@@ -113,20 +114,7 @@ def sync_albums(db: Session = Depends(get_db)):
             existing.synced_at = now
             updated += 1
         else:
-            album = Album(
-                id=data["id"],
-                title=data["title"],
-                artist=data["artist"],
-                artist_id=data.get("artist_id"),
-                year=data["year"],
-                cover_url=data["cover_url"],
-                num_tracks=data["num_tracks"],
-                duration=data["duration"],
-                tidal_url=data["tidal_url"],
-                audio_modes=data.get("audio_modes"),
-                synced_at=now,
-            )
-            db.add(album)
+            new_album(db, data, synced_at=now)
             new_ids.append(data["id"])
             added += 1
 
@@ -146,14 +134,7 @@ def _upsert_albums(db, albums_data: List[dict], now) -> tuple[int, int]:
             existing.synced_at = now
             updated += 1
         else:
-            db.add(Album(
-                id=data["id"], title=data["title"], artist=data["artist"],
-                artist_id=data.get("artist_id"),
-                year=data["year"], cover_url=data["cover_url"],
-                num_tracks=data["num_tracks"], duration=data["duration"],
-                tidal_url=data["tidal_url"], audio_modes=data.get("audio_modes"),
-                synced_at=now,
-            ))
+            new_album(db, data, synced_at=now)
             added += 1
     return added, updated
 

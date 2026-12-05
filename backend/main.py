@@ -4,8 +4,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from sqlalchemy import text, inspect as sa_inspect
-from .database import engine
+from .database import engine, SessionLocal
 from .models import Base
+from .services.album_store import normalize_duplicate_added_at
 from .routers import auth, albums, tags, playlists, albumlists, tidal, progarchives
 
 Base.metadata.create_all(bind=engine)
@@ -47,6 +48,10 @@ with engine.connect() as _conn:
     if "artist_mbid" not in _cols:
         _conn.execute(text("ALTER TABLE albums ADD COLUMN artist_mbid TEXT"))
         _conn.commit()
+
+# Data-correctie: extra Tidal-edities van een album erven de eerste importdatum
+with SessionLocal() as _db:
+    normalize_duplicate_added_at(_db)
 
 app = FastAPI(title="Tidal Organizer", version="0.1.0")
 

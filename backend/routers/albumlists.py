@@ -13,6 +13,7 @@ from ..schemas import (
     ImportFromPlaylistsBody, ImportFromPlaylistsResult,
 )
 from ..services.tidal_service import tidal_service
+from ..services.album_store import new_album
 
 router = APIRouter(prefix="/albumlists", tags=["albumlists"])
 
@@ -170,13 +171,7 @@ def import_from_playlists(list_id: int, body: ImportFromPlaylistsBody, db: Sessi
             try:
                 tidal_album = tidal_service.session.album(int(album_id))
                 data = tidal_service._album_to_dict(tidal_album)
-                album = Album(
-                    id=data["id"], title=data["title"], artist=data["artist"],
-                    year=data["year"], cover_url=data["cover_url"],
-                    num_tracks=data["num_tracks"], duration=data["duration"],
-                    tidal_url=data["tidal_url"],
-                )
-                db.add(album)
+                album = new_album(db, data)
                 db.flush()
             except Exception:
                 skipped += 1

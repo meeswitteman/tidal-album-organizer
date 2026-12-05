@@ -6,6 +6,7 @@ from ..database import get_db
 from ..models import Album, Playlist
 from ..schemas import PlaylistCreate, PlaylistFromTidal, MergeFromTidal, MergeResult, PlaylistResponse
 from ..services.tidal_service import tidal_service
+from ..services.album_store import new_album
 
 router = APIRouter(prefix="/playlists", tags=["playlists"])
 
@@ -77,12 +78,7 @@ def create_from_tidal_playlist(body: PlaylistFromTidal, db: Session = Depends(ge
             try:
                 tidal_album = tidal_service.session.album(int(album_id))
                 data = tidal_service._album_to_dict(tidal_album)
-                db.add(Album(
-                    id=data["id"], title=data["title"], artist=data["artist"],
-                    year=data["year"], cover_url=data["cover_url"],
-                    num_tracks=data["num_tracks"], duration=data["duration"],
-                    tidal_url=data["tidal_url"],
-                ))
+                new_album(db, data)
             except Exception:
                 continue
     db.commit()
@@ -145,12 +141,7 @@ def add_from_tidal_playlist(playlist_id: str, body: MergeFromTidal, db: Session 
             try:
                 tidal_album = tidal_service.session.album(int(album_id))
                 data = tidal_service._album_to_dict(tidal_album)
-                db.add(Album(
-                    id=data["id"], title=data["title"], artist=data["artist"],
-                    year=data["year"], cover_url=data["cover_url"],
-                    num_tracks=data["num_tracks"], duration=data["duration"],
-                    tidal_url=data["tidal_url"],
-                ))
+                new_album(db, data)
             except Exception:
                 continue
     db.commit()
