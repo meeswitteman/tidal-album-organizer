@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import nl.tidalorg.albums.data.ArtistIndex
 import nl.tidalorg.albums.data.Library
 import nl.tidalorg.albums.data.LibrarySnapshot
 import nl.tidalorg.albums.data.RefreshState
@@ -137,16 +142,22 @@ fun LibraryScreen(
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
     onOpenAlbum: (Album) -> Unit,
+    artistView: Boolean,
+    onArtistView: (Boolean) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    albumListState: LazyListState,
+    artistListState: LazyListState,
     contentPadding: PaddingValues,
 ) {
     val albums = remember(snapshot, selectedTags) { TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags) }
+    val artists = remember(albums) { ArtistIndex.group(albums) }
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(
             title = {
                 Column {
                     Text("Favorieten")
                     Text(
-                        "${albums.size} albums",
+                        if (artistView) "${artists.size} artiesten" else "${albums.size} albums",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -175,6 +186,17 @@ fun LibraryScreen(
                 TextButton(onClick = onLogin) { Text("Koppelen") }
             }
             RefreshState.Idle -> Unit
+        }
+
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            listOf("Albums", "Artiesten").forEachIndexed { index, label ->
+                SegmentedButton(
+                    selected = artistView == (index == 1),
+                    onClick = { onArtistView(index == 1) },
+                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    label = { Text(label) },
+                )
+            }
         }
 
         if (snapshot.tags.isNotEmpty()) {
@@ -211,11 +233,71 @@ fun LibraryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else if (artistView) {
+            LazyColumn(Modifier.fillMaxSize(), state = artistListState) {
+                items(artists, key = { it.name.lowercase() }) { artist ->
+                    ArtistRow(artist, onClick = { onOpenArtist(artist.name) })
+                }
+            }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = albumListState) {
                 items(albums, key = { it.id }) { album ->
                     AlbumRow(album, onClick = { onOpenAlbum(album) })
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistRow(artist: ArtistIndex.Artist, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(artist.albums.firstNotNullOfOrNull { it.cover }, 56)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (artist.albums.size == 1) "1 album" else "${artist.albums.size} albums",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ---------------- Albums van één artiest ----------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArtistScreen(
+    artist: String,
+    albums: List<Album>,
+    onOpenAlbum: (Album) -> Unit,
+    onBack: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (albums.size == 1) "1 album" else "${albums.size} albums",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, contentDescription = "Terug") } },
+            windowInsets = NoInsets, // Scaffold-padding bevat de statusbalk al
+        )
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(albums, key = { it.id }) { album ->
+                AlbumRow(album, onClick = { onOpenAlbum(album) })
             }
         }
     }
