@@ -97,7 +97,8 @@ private fun App(library: Library, player: PlayerConnection) {
                 snapshot = snapshot,
                 refreshState = refreshState,
                 selectedTags = selectedTags,
-                onToggleTag = { name -> selectedTags = if (name in selectedTags) selectedTags - name else selectedTags + name },
+                // Eén tag tegelijk: andere tags uit; nogmaals tikken = terug naar "Alle"
+                onToggleTag = { name -> selectedTags = if (name in selectedTags) emptySet() else setOf(name) },
                 onClearTags = { selectedTags = emptySet() },
                 onRefresh = library::refreshInBackground,
                 onLogin = { showLogin = true },

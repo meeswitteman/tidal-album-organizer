@@ -205,7 +205,7 @@ fun LibraryScreen(
                 Text(
                     when {
                         refreshState == RefreshState.Running -> "Favorieten laden…"
-                        selectedTags.isNotEmpty() -> "Geen albums met deze tags"
+                        selectedTags.isNotEmpty() -> "Geen albums met deze tag"
                         else -> "Geen favorieten gevonden"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
