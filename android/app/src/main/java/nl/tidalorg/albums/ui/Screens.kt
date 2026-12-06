@@ -163,10 +163,10 @@ fun LibraryScreen(
     onQueryChange: (String) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val albums = remember(snapshot, selectedTags, query) {
-        AlbumSearch.filter(TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags), query)
-    }
-    val artists = remember(albums) { ArtistIndex.group(albums) }
+    val tagged = remember(snapshot, selectedTags) { TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags) }
+    // Albums zoeken op titel, artiesten op naam
+    val albums = remember(tagged, query) { AlbumSearch.byTitle(tagged, query) }
+    val artists = remember(tagged, query) { AlbumSearch.byArtist(ArtistIndex.group(tagged), query) }
     val countText = if (artistView) "${artists.size} artiesten" else "${albums.size} albums"
     val closeSearch = {
         onQueryChange("")
@@ -175,7 +175,7 @@ fun LibraryScreen(
     BackHandler(enabled = searchOpen, onBack = closeSearch)
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         if (searchOpen) {
-            SearchBar(query, onQueryChange, onClose = closeSearch)
+            SearchBar(query, onQueryChange, if (artistView) "Zoek artiest" else "Zoek album", onClose = closeSearch)
             if (query.isNotBlank()) {
                 Text(
                     countText,
@@ -259,7 +259,7 @@ fun LibraryScreen(
             }
         }
 
-        if (albums.isEmpty()) {
+        if (if (artistView) artists.isEmpty() else albums.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     when {
@@ -290,7 +290,7 @@ fun LibraryScreen(
 /** Zoekbalk in plaats van de titelbalk: zoekt op artiest en titel terwijl je typt. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchBar(query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+private fun SearchBar(query: String, onQueryChange: (String) -> Unit, placeholder: String, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -301,7 +301,7 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit, onClose: (
                 value = query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                placeholder = { Text("Zoek artiest of titel") },
+                placeholder = { Text(placeholder) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),

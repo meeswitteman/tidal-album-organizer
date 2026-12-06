@@ -3,6 +3,7 @@ package nl.tidalorg.albums.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -24,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import nl.tidalorg.albums.MainActivity
+import nl.tidalorg.albums.data.AlbumSearch
 import nl.tidalorg.albums.data.ArtistIndex
 import nl.tidalorg.albums.data.Library
 import nl.tidalorg.albums.data.TagMatcher
@@ -97,7 +99,49 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(MediaItemFactory.root(), params))
+            Futures.immediateFuture(
+                LibraryResult.ofItem(
+                    MediaItemFactory.root(),
+                    LibraryParams.Builder()
+                        .setExtras(Bundle().apply { putBoolean(MediaItemFactory.SEARCH_SUPPORTED, true) })
+                        .build(),
+                )
+            )
+
+        /** Zoeken in Android Auto: artiesten op naam en albums op titel, elk onder een eigen kopje. */
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            session.notifySearchResultChanged(browser, query, searchResults(query).size, params)
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val results = searchResults(query)
+            val from = (page * pageSize).coerceAtMost(results.size)
+            val to = (from + pageSize).coerceAtMost(results.size)
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(results.subList(from, to)), params))
+        }
+
+        private fun searchResults(query: String): List<MediaItem> {
+            if (query.isBlank()) return emptyList()
+            val albums = library.snapshot.value.albums
+            val artists = AlbumSearch.byArtist(ArtistIndex.group(albums), query)
+                .map { MediaItemFactory.artist(ctx, it.name, it.albums, group = "Artiesten") }
+            val titles = AlbumSearch.byTitle(albums, query)
+                .map { MediaItemFactory.album(ctx, it, group = "Albums") }
+            return artists + titles
+        }
 
         override fun onGetChildren(
             session: MediaLibrarySession,

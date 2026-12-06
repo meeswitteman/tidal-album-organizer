@@ -57,6 +57,9 @@ object MediaItemFactory {
     // Android Auto content-style hints
     private const val BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
     private const val PLAYABLE_HINT = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT"
+    private const val GROUP_TITLE_HINT = "android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"
+    /** Root-extra: Android Auto toont dan de zoekknop. */
+    const val SEARCH_SUPPORTED = "android.media.browse.SEARCH_SUPPORTED"
     private const val STYLE_LIST = 1
     private const val STYLE_GRID = 2
 
@@ -73,11 +76,13 @@ object MediaItemFactory {
     fun tags(count: Int): MediaItem =
         folder(MediaIds.TAGS, "Tags", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, "$count tags")
 
-    fun artist(context: Context, name: String, albums: List<Album>): MediaItem =
+    /** [group]: kopje waaronder het item in zoekresultaten van Android Auto staat. */
+    fun artist(context: Context, name: String, albums: List<Album>, group: String? = null): MediaItem =
         folder(
             MediaIds.artist(name), name, MediaMetadata.MEDIA_TYPE_ARTIST,
             if (albums.size == 1) "1 album" else "${albums.size} albums", childrenGrid = true,
             artwork = albums.firstNotNullOfOrNull { it.cover }?.let { CoverProvider.uri(context, it) },
+            group = group,
         )
 
     fun tag(tag: Tag, count: Int): MediaItem =
@@ -85,7 +90,7 @@ object MediaItemFactory {
 
     private fun folder(
         id: String, title: String, type: Int, subtitle: String? = null,
-        childrenGrid: Boolean = false, artwork: Uri? = null,
+        childrenGrid: Boolean = false, artwork: Uri? = null, group: String? = null,
     ): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
@@ -99,12 +104,13 @@ object MediaItemFactory {
                     .setMediaType(type)
                     .setExtras(Bundle().apply {
                         putInt(BROWSABLE_HINT, if (childrenGrid) STYLE_GRID else STYLE_LIST)
+                        group?.let { putString(GROUP_TITLE_HINT, it) }
                         putInt(PLAYABLE_HINT, STYLE_LIST)
                     })
                     .build()
             ).build()
 
-    fun album(context: Context, album: Album): MediaItem =
+    fun album(context: Context, album: Album, group: String? = null): MediaItem =
         MediaItem.Builder()
             .setMediaId(MediaIds.album(album.id))
             .setMediaMetadata(
@@ -117,7 +123,10 @@ object MediaItemFactory {
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_ALBUM)
-                    .setExtras(Bundle().apply { putInt(PLAYABLE_HINT, STYLE_LIST) })
+                    .setExtras(Bundle().apply {
+                        putInt(PLAYABLE_HINT, STYLE_LIST)
+                        group?.let { putString(GROUP_TITLE_HINT, it) }
+                    })
                     .build()
             ).build()
 
