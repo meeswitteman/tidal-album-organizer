@@ -81,11 +81,13 @@ private fun App(library: Library, player: PlayerConnection) {
     var openAlbumId by rememberSaveable { mutableStateOf<String?>(null) }
     var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
     var artistView by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     // Buiten de schermen bewaard, zodat terug van een album/artiest op dezelfde plek uitkomt
     val albumListState = rememberLazyListState()
     val artistListState = rememberLazyListState()
-    // Andere tag gekozen: beide lijsten weer bovenaan
-    LaunchedEffect(selectedTags) {
+    // Andere tag of zoekvraag: beide lijsten weer bovenaan
+    LaunchedEffect(selectedTags, query) {
         albumListState.scrollToItem(0)
         artistListState.scrollToItem(0)
     }
@@ -131,6 +133,10 @@ private fun App(library: Library, player: PlayerConnection) {
                 onOpenArtist = { openArtist = it },
                 albumListState = albumListState,
                 artistListState = artistListState,
+                searchOpen = searchOpen,
+                onSearchOpen = { searchOpen = it },
+                query = query,
+                onQueryChange = { query = it },
                 contentPadding = padding,
             )
         }

@@ -41,6 +41,8 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import nl.tidalorg.albums.data.AlbumSearch
 import nl.tidalorg.albums.data.ArtistIndex
 import nl.tidalorg.albums.data.Library
 import nl.tidalorg.albums.data.LibrarySnapshot
@@ -147,29 +157,56 @@ fun LibraryScreen(
     onOpenArtist: (String) -> Unit,
     albumListState: LazyListState,
     artistListState: LazyListState,
+    searchOpen: Boolean,
+    onSearchOpen: (Boolean) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val albums = remember(snapshot, selectedTags) { TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags) }
+    val albums = remember(snapshot, selectedTags, query) {
+        AlbumSearch.filter(TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags), query)
+    }
     val artists = remember(albums) { ArtistIndex.group(albums) }
+    val countText = if (artistView) "${artists.size} artiesten" else "${albums.size} albums"
+    val closeSearch = {
+        onQueryChange("")
+        onSearchOpen(false)
+    }
+    BackHandler(enabled = searchOpen, onBack = closeSearch)
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text("Favorieten")
-                    Text(
-                        if (artistView) "${artists.size} artiesten" else "${albums.size} albums",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            actions = {
-                IconButton(onClick = onRefresh, enabled = refreshState != RefreshState.Running) {
-                    Icon(AppIcons.Refresh, contentDescription = "Bijwerken")
-                }
-            },
-            windowInsets = NoInsets, // Scaffold-padding bevat de statusbalk al
-        )
+        if (searchOpen) {
+            SearchBar(query, onQueryChange, onClose = closeSearch)
+            if (query.isNotBlank()) {
+                Text(
+                    countText,
+                    Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Favorieten")
+                        Text(
+                            countText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { onSearchOpen(true) }) {
+                        Icon(AppIcons.Search, contentDescription = "Zoeken")
+                    }
+                    IconButton(onClick = onRefresh, enabled = refreshState != RefreshState.Running) {
+                        Icon(AppIcons.Refresh, contentDescription = "Bijwerken")
+                    }
+                },
+                windowInsets = NoInsets, // Scaffold-padding bevat de statusbalk al
+            )
+        }
         when (refreshState) {
             RefreshState.Running -> LinearProgressIndicator(Modifier.fillMaxWidth())
             is RefreshState.Failed -> Text(
@@ -227,6 +264,7 @@ fun LibraryScreen(
                 Text(
                     when {
                         refreshState == RefreshState.Running -> "Favorieten laden…"
+                        query.isNotBlank() -> "Niets gevonden voor “${query.trim()}”"
                         selectedTags.isNotEmpty() -> "Geen albums met deze tag"
                         else -> "Geen favorieten gevonden"
                     },
@@ -247,6 +285,43 @@ fun LibraryScreen(
             }
         }
     }
+}
+
+/** Zoekbalk in plaats van de titelbalk: zoekt op artiest en titel terwijl je typt. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchBar(query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    TopAppBar(
+        navigationIcon = { IconButton(onClick = onClose) { Icon(AppIcons.Back, contentDescription = "Zoeken sluiten") } },
+        title = {
+            TextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                placeholder = { Text("Zoek artiest of titel") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+        },
+        actions = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange(""); focus.requestFocus() }) {
+                    Icon(AppIcons.Close, contentDescription = "Wissen")
+                }
+            }
+        },
+        windowInsets = NoInsets,
+    )
 }
 
 @Composable
