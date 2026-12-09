@@ -43,8 +43,19 @@ class Tag(Base):
     color = Column(String, default="#6ee7b7")
     # Tidal-playlist "#<naam>" in map "Album-tags" (zie services/tag_playlist_sync.py)
     tidal_playlist_id = Column(String, nullable=True)
+    # Stand na de laatste geslaagde sync: {album_id: album-ID van de track in de playlist}.
+    # Basis voor de driewegsamenvoeging met wijzigingen uit de Android-app; None = nooit gesynct.
+    synced_album_ids = Column(JSON, nullable=True)
 
     albums = relationship("Album", secondary=album_tags, back_populates="tags")
+
+
+class PendingPlaylistDeletion(Base):
+    """Playlist van een in de desktop-app verwijderde tag die nog uit Tidal moet.
+    Zonder deze lijst zou de sync een niet-verwijderde playlist weer als nieuwe tag importeren."""
+    __tablename__ = "pending_playlist_deletions"
+
+    playlist_id = Column(String, primary_key=True)
 
 
 class ProgArchivesArtist(Base):

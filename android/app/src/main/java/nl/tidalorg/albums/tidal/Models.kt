@@ -27,9 +27,12 @@ data class Track(
     val albumCover: String? = null,
 )
 
-/** Een tag zoals gepubliceerd door de desktop-app: playlist "#naam" in map "Album-tags". */
+/**
+ * Een tag: playlist "#naam" in map "Album-tags", gedeeld met de desktop-app.
+ * [playlistId] is de UUID van die playlist (null in caches van vóór het bewerken van tags).
+ */
 @Serializable
-data class Tag(val name: String, val albumIds: Set<String>)
+data class Tag(val name: String, val albumIds: Set<String>, val playlistId: String? = null)
 
 /** Track uit een tag-playlist: genoeg om hem aan een favoriet album te koppelen. */
 data class TagTrackRef(val albumId: String, val albumTitle: String, val artist: String)

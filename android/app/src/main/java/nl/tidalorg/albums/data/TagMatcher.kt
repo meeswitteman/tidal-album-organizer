@@ -18,18 +18,47 @@ object TagMatcher {
     fun tagName(playlistName: String): String? =
         playlistName.takeIf { it.startsWith(PREFIX) && it.length > PREFIX.length }?.removePrefix(PREFIX)
 
-    fun match(favorites: List<Album>, playlists: Map<String, List<TagTrackRef>>): List<Tag> {
+    /** [playlistIds]: playlistnaam → UUID, voor het later bewerken van de tag. */
+    fun match(
+        favorites: List<Album>,
+        playlists: Map<String, List<TagTrackRef>>,
+        playlistIds: Map<String, String> = emptyMap(),
+    ): List<Tag> {
         val ids = favorites.mapTo(HashSet()) { it.id }
         val byKey = favorites.groupBy { key(it.artist, it.title) }
         return playlists.mapNotNull { (playlistName, refs) ->
             val name = tagName(playlistName) ?: return@mapNotNull null
-            val albumIds = refs.flatMapTo(LinkedHashSet()) { ref ->
-                if (ref.albumId in ids) listOf(ref.albumId)
-                else byKey[key(ref.artist, ref.albumTitle)].orEmpty().map { it.id }
-            }
-            Tag(name, albumIds)
+            val albumIds = refs.flatMapTo(LinkedHashSet()) { ref -> albumsOf(ref, ids, byKey) }
+            Tag(name, albumIds, playlistIds[playlistName])
         }.sortedBy { it.name.lowercase() }
     }
+
+    private fun albumsOf(ref: TagTrackRef, ids: Set<String>, byKey: Map<String, List<Album>>): List<String> =
+        if (ref.albumId.isEmpty()) emptyList()
+        else if (ref.albumId in ids) listOf(ref.albumId)
+        else byKey[key(ref.artist, ref.albumTitle)].orEmpty().map { it.id }
+
+    /** Posities in de playlist van de tracks die bij [album] horen (om het album uit de tag te halen). */
+    fun positionsOf(album: Album, favorites: List<Album>, refs: List<TagTrackRef>): List<Int> {
+        val ids = favorites.mapTo(HashSet()) { it.id }
+        val byKey = favorites.groupBy { key(it.artist, it.title) }
+        return refs.indices.filter { album.id in albumsOf(refs[it], ids, byKey) }
+    }
+
+    /** Geldige naam voor een nieuwe tag, of een foutmelding. */
+    fun validateNewName(raw: String, existing: List<Tag>): Result<String> {
+        val name = raw.trim().removePrefix(PREFIX).trim()
+        return when {
+            name.isEmpty() -> Result.failure(IllegalArgumentException("Geef de tag een naam"))
+            existing.any { it.name.equals(name, ignoreCase = true) } ->
+                Result.failure(IllegalArgumentException("Tag #$name bestaat al"))
+            else -> Result.success(name)
+        }
+    }
+
+    /** Tag met dit album erbij of eraf (lokaal bijwerken na een geslaagde wijziging in Tidal). */
+    fun withAlbum(tags: List<Tag>, tagName: String, albumId: String, on: Boolean): List<Tag> =
+        tags.map { if (it.name == tagName) it.copy(albumIds = if (on) it.albumIds + albumId else it.albumIds - albumId) else it }
 
     private fun key(artist: String, title: String) = Parsing.normalize(artist) + "\u0000" + Parsing.normalize(title)
 

@@ -48,6 +48,14 @@ object AppIcons {
         "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
     )
 
+    val Add = svgIcon("Add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
+    val Delete = svgIcon("Delete", "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z")
+    val Label = svgIcon(
+        "Label",
+        "M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 " +
+            "1.27-.33 1.63-.84L22 12l-4.37-6.16z",
+    )
+
     private fun svgIcon(name: String, pathData: String): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
             .addPath(addPathNodes(pathData), fill = SolidColor(Color.Black))

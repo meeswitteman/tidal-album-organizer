@@ -6,6 +6,7 @@ import nl.tidalorg.albums.tidal.Tag
 import nl.tidalorg.albums.tidal.TagTrackRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TagMatcherTest {
@@ -36,6 +37,38 @@ class TagMatcherTest {
         val tags = TagMatcher.match(favorites, mapOf("Mijn playlist" to emptyList(), "#ontdekken" to emptyList()))
         assertEquals(listOf("ontdekken"), tags.map { it.name })
         assertNull(TagMatcher.tagName("#"))
+    }
+
+    @Test fun playlistIdWordtBewaard() {
+        val tags = TagMatcher.match(favorites, mapOf("#topper" to emptyList()), mapOf("#topper" to "uuid-1"))
+        assertEquals("uuid-1", tags.single().playlistId)
+    }
+
+    @Test fun positiesVanAlbumInPlaylist() {
+        val refs = listOf(
+            TagTrackRef("17014210", "Hot Rats", "Frank Zappa"),
+            TagTrackRef("", "", ""), // video of track zonder album
+            TagTrackRef("177678261", "Zoot Allures", "Frank Zappa"), // andere versie van zoot
+            TagTrackRef("454179629", "The Clearing", "Wolf Alice"),
+        )
+        assertEquals(listOf(0), TagMatcher.positionsOf(hotRats, favorites, refs))
+        assertEquals(listOf(2), TagMatcher.positionsOf(zoot, favorites, refs))
+        // Atmos-versie staat er op eigen ID; de stereoversie niet
+        assertEquals(listOf(3), TagMatcher.positionsOf(clearingAtmos, favorites, refs))
+        assertEquals(emptyList<Int>(), TagMatcher.positionsOf(clearing, favorites, refs))
+    }
+
+    @Test fun nieuweTagnaam() {
+        val tags = listOf(Tag("Topper", emptySet()))
+        assertEquals("ontdekken", TagMatcher.validateNewName("  #ontdekken ", tags).getOrThrow())
+        assertTrue(TagMatcher.validateNewName("topper", tags).isFailure)
+        assertTrue(TagMatcher.validateNewName(" # ", tags).isFailure)
+    }
+
+    @Test fun albumAanEnUitTag() {
+        val tags = listOf(Tag("topper", setOf("1"), "u"), Tag("ander", setOf("1")))
+        assertEquals(listOf(Tag("topper", setOf("1", "2"), "u"), Tag("ander", setOf("1"))), TagMatcher.withAlbum(tags, "topper", "2", true))
+        assertEquals(listOf(Tag("topper", emptySet(), "u"), Tag("ander", setOf("1"))), TagMatcher.withAlbum(tags, "topper", "1", false))
     }
 
     @Test fun filterOpMeerdereTagsIsEn() {

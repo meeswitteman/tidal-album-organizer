@@ -4,7 +4,7 @@ from typing import List
 from ..database import get_db
 from ..models import Tag
 from ..schemas import TagCreate, TagResponse
-from ..services.tag_playlist_sync import reconcile_tag, reconcile_all, delete_tag_playlist
+from ..services.tag_playlist_sync import reconcile_tag, reconcile_all, delete_tag_playlist, queue_playlist_deletion
 
 router = APIRouter(prefix="/tags", tags=["tags"])
 
@@ -54,6 +54,7 @@ def delete_tag(tag_id: int, background_tasks: BackgroundTasks, db: Session = Dep
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
     playlist_id = tag.tidal_playlist_id
+    queue_playlist_deletion(db, playlist_id)
     db.delete(tag)
     db.commit()
     background_tasks.add_task(delete_tag_playlist, playlist_id)

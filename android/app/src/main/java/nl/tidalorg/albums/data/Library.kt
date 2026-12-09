@@ -2,6 +2,7 @@ package nl.tidalorg.albums.data
 
 import android.content.Context
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,8 +88,9 @@ class Library private constructor(context: Context) {
             _refresh.value = RefreshState.Running
             try {
                 val albums = client.favoriteAlbums()
-                val playlists = client.tagPlaylists().mapValues { (_, uuid) -> client.playlistTrackRefs(uuid) }
-                val snap = LibrarySnapshot(albums, TagMatcher.match(albums, playlists), System.currentTimeMillis())
+                val playlistIds = client.tagPlaylists()
+                val playlists = playlistIds.mapValues { (_, uuid) -> client.playlistTrackRefs(uuid) }
+                val snap = LibrarySnapshot(albums, TagMatcher.match(albums, playlists, playlistIds), System.currentTimeMillis())
                 withContext(Dispatchers.IO) { save(snap) }
                 _snapshot.value = snap
                 _refresh.value = RefreshState.Idle
@@ -108,6 +110,74 @@ class Library private constructor(context: Context) {
     fun logout() {
         client.logout()
         _refresh.value = RefreshState.LoggedOut
+    }
+
+    // ---------- Tags bewerken ----------
+    // Schrijft rechtstreeks in de tag-playlists in Tidal; de desktop-app neemt de wijzigingen
+    // bij zijn volgende sync over (zie backend/services/tag_playlist_sync.py).
+
+    /** Album aan een tag toevoegen of eruit halen. */
+    suspend fun setAlbumTag(album: Album, tagName: String, on: Boolean) = edit {
+        applyAlbumTag(album, tagName, on)
+    }
+
+    private suspend fun applyAlbumTag(album: Album, tagName: String, on: Boolean) {
+        val uuid = playlistIdOf(tagName)
+        val refs = client.playlistTrackRefs(uuid)
+        val positions = TagMatcher.positionsOf(album, _snapshot.value.albums, refs)
+        if (on) {
+            if (positions.isEmpty()) {
+                // Eén representatieve track per album, zoals de desktop-app: track 1
+                val tracks = tracks(album.id)
+                val track = tracks.firstOrNull { it.volumeNumber == 1 && it.trackNumber == 1 } ?: tracks.firstOrNull()
+                    ?: throw IOException("Dit album is niet beschikbaar op Tidal")
+                client.addToPlaylist(uuid, track.id)
+            }
+        } else {
+            client.removeFromPlaylist(uuid, positions)
+        }
+        update { it.copy(tags = TagMatcher.withAlbum(it.tags, tagName, album.id, on)) }
+    }
+
+    /** Nieuwe tag aanmaken, en zo nodig meteen aan [album] toevoegen. Geeft de naam terug. */
+    suspend fun createTag(rawName: String, album: Album? = null): String = edit {
+        val name = TagMatcher.validateNewName(rawName, _snapshot.value.tags).getOrThrow()
+        val playlist = TagMatcher.PREFIX + name
+        // Intussen op een ander apparaat aangemaakt? Dan die playlist gebruiken.
+        val uuid = client.tagPlaylists()[playlist] ?: client.createTagPlaylist(playlist)
+        update { s -> s.copy(tags = (s.tags + Tag(name, emptySet(), uuid)).sortedBy { it.name.lowercase() }) }
+        if (album != null) applyAlbumTag(album, name, true)
+        name
+    }
+
+    /** Lege tag verwijderen; weigert als de playlist nog albums bevat (ook niet-favorieten). */
+    suspend fun deleteTag(tagName: String) = edit {
+        val uuid = playlistIdOf(tagName)
+        val count = client.playlistTrackRefs(uuid).size
+        if (count > 0) throw IllegalStateException("#$tagName bevat nog ${if (count == 1) "1 album" else "$count albums"}")
+        client.deletePlaylist(uuid)
+        update { s -> s.copy(tags = s.tags.filterNot { it.name == tagName }) }
+    }
+
+    private suspend fun playlistIdOf(tagName: String): String =
+        _snapshot.value.tags.firstOrNull { it.name == tagName }?.playlistId
+            ?: client.tagPlaylists()[TagMatcher.PREFIX + tagName]
+            ?: throw IOException("Tag #$tagName bestaat niet (meer) in Tidal")
+
+    /** Wijziging na een bijwerkronde (niet tegelijk), met nette afhandeling van uitloggen. */
+    private suspend fun <T> edit(block: suspend () -> T): T = refreshMutex.withLock {
+        try {
+            block()
+        } catch (e: AuthException) {
+            _refresh.value = RefreshState.LoggedOut
+            throw e
+        }
+    }
+
+    private suspend fun update(change: (LibrarySnapshot) -> LibrarySnapshot) {
+        val snap = change(_snapshot.value)
+        _snapshot.value = snap
+        withContext(Dispatchers.IO) { save(snap) }
     }
 
     /** Tracks van een album (met terugval op beschikbare versie), in het geheugen gecachet. */

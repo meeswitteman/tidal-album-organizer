@@ -7,9 +7,13 @@ Favorieten (albums), Artiesten (A–Z, letterbalk op artiestnaam → albums) en 
 De zoekknop in Android Auto vindt artiesten op naam en albums op titel.
 
 ## Tags
-De tags komen uit de desktop-app (TidalOrganizer). Die houdt in Tidal een playlistmap
-**Album-tags** bij met per tag een playlist `#<tag>` (één track per getagd album). De
-desktop-app moet dus minstens één keer na het taggen gedraaid hebben (ingelogd bij Tidal).
+De tags worden gedeeld met de desktop-app (TidalOrganizer) via een playlistmap **Album-tags**
+in Tidal, met per tag een playlist `#<tag>` (één track per getagd album).
+
+Op de albumpagina tik je op **Tags** om het album aan tags toe te voegen of eruit te halen,
+een nieuwe tag te maken en lege tags (0 albums) te verwijderen. De app schrijft direct in de
+playlists; de desktop-app neemt de wijzigingen over bij het opstarten en daarna elke 2 minuten.
+Tags uit de desktop-app verschijnen hier na het bijwerken (ververs-knop of automatisch).
 
 ## Bouwen
 Zelfde omgeving als de hersenspin-app (SDK in `D:\Android\sdk`). `local.properties`

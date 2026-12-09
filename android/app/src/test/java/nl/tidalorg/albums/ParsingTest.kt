@@ -58,6 +58,18 @@ class ParsingTest {
         assertEquals("Yuka & Chronoship", ref.artist)
     }
 
+    @Test fun playlistItemZonderAlbumHoudtZijnPositie() {
+        val body = """{"items":[{"item":{"id":1,"title":"Clip"},"type":"video"},
+            {"item":{"id":2,"artist":{"name":"Yes"},"album":{"id":77,"title":"Fragile"}},"type":"track"}]}"""
+        val refs = Parsing.playlistTrackRefsPage(body)
+        assertEquals(listOf("", "77"), refs.map { it.albumId })
+    }
+
+    @Test fun uuidVanAangemaaktePlaylist() {
+        assertEquals("abc-123", Parsing.createdPlaylistUuid("""{"trn":"trn:playlist:abc-123","data":{"uuid":"abc-123","title":"#x"}}"""))
+        assertEquals("def", Parsing.createdPlaylistUuid("""{"uuid":"def"}"""))
+    }
+
     @Test fun mapItemsLeverenNaamEnId() {
         val body = """{"items":[
             {"name":"Album-tags","data":{"id":"82d766f6","itemType":"FOLDER"}},

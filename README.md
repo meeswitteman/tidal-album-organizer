@@ -62,6 +62,10 @@ Een lokale desktop-webapplicatie voor Windows om je Tidal-albumbibliotheek te be
 - Bewerken en verwijderen
 - Tags worden getoond op albumkaarten en in het detailpanel
 - Filteren op tag in de bibliotheek
+- Gedeeld met de Android-app via Tidal-playlists `#<tag>` in de map **Album-tags**. Wijzigingen
+  gaan beide kanten op: wat je in de Android-app tagt, aanmaakt of (leeg) verwijdert, verschijnt
+  hier bij het opstarten en daarna elke 2 minuten (driewegsamenvoeging, zie
+  `backend/services/tag_playlist_sync.py`)
 
 ### Albumlijsten
 - Maak lokale gecureerde lijsten (bijv. "Te ontdekken", "Jaren '70 klassiekers")
@@ -128,6 +132,7 @@ Deze locatie blijft bij updates behouden en is onafhankelijk van de installatiel
 - `albums` — albummetadata, genres, audio_modes, notities
 - `tags` — gebruikersdefinieerde labels met kleur
 - `album_tags` — koppeltabel albums ↔ tags
+- `pending_playlist_deletions` — playlists van verwijderde tags die nog uit Tidal moeten
 - `album_lists` — lokale albumlijsten
 - `album_list_items` — items in lijsten (met positie voor volgorde)
 - `playlists` — geëxporteerde Tidal-playlists

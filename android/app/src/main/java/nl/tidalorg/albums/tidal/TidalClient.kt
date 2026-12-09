@@ -15,6 +15,8 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Minimale Tidal-client, zelfde aanpak als tidalapi in de desktop-app:
@@ -26,6 +28,10 @@ class TidalClient private constructor(context: Context) {
         private const val V1 = "https://api.tidal.com/v1/"
         private const val V2 = "https://api.tidal.com/v2/"
         private const val CLIENT_VERSION = "2025.7.16"
+        const val TAG_FOLDER = "Album-tags"
+        // Zelfde tekst als de desktop-app (services/tag_playlist_sync.py)
+        private const val TAG_PLAYLIST_DESCRIPTION =
+            "Beheerd door TidalOrganizer: één track per album met deze tag. Niet handmatig wijzigen."
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
 
@@ -148,25 +154,52 @@ class TidalClient private constructor(context: Context) {
         }
 
     /** Geauthenticeerde GET; ververst het token eenmalig bij 401. Blokkerend (aanroepen op IO). */
-    fun getBlocking(url: HttpUrl, withCountry: Boolean = true): String {
+    fun getBlocking(url: HttpUrl, withCountry: Boolean = true): String = sendBlocking("GET", url, withCountry = withCountry).first
+
+    /**
+     * Geauthenticeerde aanroep; geeft body en ETag-header terug. Ververst het token eenmalig
+     * bij 401. Blokkerend (aanroepen op IO).
+     */
+    private fun sendBlocking(
+        method: String,
+        url: HttpUrl,
+        body: RequestBody? = null,
+        headers: Map<String, String> = emptyMap(),
+        withCountry: Boolean = true,
+    ): Pair<String, String?> {
         val full = if (withCountry) url.newBuilder().setQueryParameter("countryCode", countryCode).build() else url
         repeat(2) { attempt ->
             val token = prefs.getString("access_token", null) ?: throw AuthException("Niet ingelogd")
             val req = Request.Builder().url(full)
+                .method(method, body)
                 .header("Authorization", "Bearer $token")
                 .header("x-tidal-client-version", CLIENT_VERSION)
                 .header("User-Agent", USER_AGENT)
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
                 .build()
             http.newCall(req).execute().use { resp ->
                 when {
-                    resp.isSuccessful -> return resp.body!!.string()
+                    resp.isSuccessful -> return (resp.body?.string() ?: "") to resp.header("ETag")
                     resp.code == 401 && attempt == 0 -> if (!refresh(token)) throw AuthException("Opnieuw inloggen nodig")
                     resp.code == 404 -> throw NotFoundException("Niet gevonden: ${full.encodedPath}")
-                    else -> throw IOException("HTTP ${resp.code} voor ${full.encodedPath}")
+                    resp.code == 412 -> throw ConflictException("Playlist is intussen gewijzigd")
+                    else -> throw IOException("HTTP ${resp.code} voor $method ${full.encodedPath}")
                 }
             }
         }
         throw AuthException("Opnieuw inloggen nodig")
+    }
+
+    private suspend fun send(
+        method: String,
+        url: String,
+        params: Map<String, Any> = emptyMap(),
+        body: RequestBody? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): Pair<String, String?> = io {
+        val b = url.toHttpUrl().newBuilder()
+        params.forEach { (k, v) -> b.setQueryParameter(k, v.toString()) }
+        sendBlocking(method, b.build(), body, headers)
     }
 
     private suspend fun get(url: String, withCountry: Boolean = true, params: Map<String, Any> = emptyMap()): String = io {
@@ -191,10 +224,72 @@ class TidalClient private constructor(context: Context) {
         )
     }
 
+    private suspend fun tagFolderId(): String? =
+        folderEntries("root", "FOLDER").firstOrNull { it.first == TAG_FOLDER }?.second
+
     /** Playlists (naam → uuid) in de map "Album-tags"; leeg als die map niet bestaat. */
-    suspend fun tagPlaylists(folderName: String = "Album-tags"): Map<String, String> {
-        val folderId = folderEntries("root", "FOLDER").firstOrNull { it.first == folderName }?.second ?: return emptyMap()
+    suspend fun tagPlaylists(): Map<String, String> {
+        val folderId = tagFolderId() ?: return emptyMap()
         return folderEntries(folderId, "PLAYLIST").toMap()
+    }
+
+    // ---------- Tag-playlists bewerken (zelfde endpoints als tidalapi in de desktop-app) ----------
+
+    private val emptyBody get() = ByteArray(0).toRequestBody(null)
+
+    /** Nieuwe privé-playlist in de map "Album-tags" (map wordt zo nodig aangemaakt); geeft de UUID. */
+    suspend fun createTagPlaylist(name: String): String {
+        val folderId = tagFolderId() ?: run {
+            send("PUT", V2 + "my-collection/playlists/folders/create-folder",
+                params = mapOf("name" to TAG_FOLDER, "folderId" to "root"), body = emptyBody)
+            tagFolderId() ?: throw IOException("Map $TAG_FOLDER aanmaken mislukt")
+        }
+        val (text, _) = send("PUT", V2 + "my-collection/playlists/folders/create-playlist",
+            params = mapOf("name" to name, "description" to TAG_PLAYLIST_DESCRIPTION, "folderId" to folderId), body = emptyBody)
+        val uuid = Parsing.createdPlaylistUuid(text) ?: throw IOException("Playlist aanmaken mislukt")
+        runCatching { send("PUT", V2 + "playlists/$uuid/set-private", body = emptyBody) }
+        return uuid
+    }
+
+    /** ETag en aantal tracks; Tidal weigert wijzigingen zonder actuele ETag. */
+    private suspend fun playlistState(uuid: String): Pair<String?, Int> {
+        val (text, etag) = send("GET", V1 + "playlists/$uuid")
+        return etag to (Parsing.json.parseToJsonElement(text).jsonObject.int("numberOfTracks") ?: 0)
+    }
+
+    /** Track achteraan toevoegen (dubbele worden overgeslagen). Eén keer opnieuw bij een gelijktijdige wijziging. */
+    suspend fun addToPlaylist(uuid: String, trackId: String) = retryOnConflict {
+        val (etag, count) = playlistState(uuid)
+        val body = FormBody.Builder()
+            .add("onArtifactNotFound", "SKIP")
+            .add("trackIds", trackId)
+            .add("toIndex", count.toString())
+            .add("onDupes", "SKIP")
+            .build()
+        send("POST", V1 + "playlists/$uuid/items", body = body, headers = etagHeader(etag))
+    }
+
+    /** Tracks op deze posities verwijderen (max. 50 tegelijk, zoals tidalapi). */
+    suspend fun removeFromPlaylist(uuid: String, positions: List<Int>) {
+        if (positions.isEmpty()) return
+        positions.sortedDescending().chunked(50).forEach { chunk ->
+            retryOnConflict {
+                val (etag, _) = playlistState(uuid)
+                send("DELETE", V1 + "playlists/$uuid/items/${chunk.joinToString(",")}", headers = etagHeader(etag))
+            }
+        }
+    }
+
+    suspend fun deletePlaylist(uuid: String) {
+        send("DELETE", V1 + "playlists/$uuid")
+    }
+
+    private fun etagHeader(etag: String?) = if (etag != null) mapOf("If-None-Match" to etag) else emptyMap()
+
+    private suspend fun <T> retryOnConflict(block: suspend () -> T): T = try {
+        block()
+    } catch (e: ConflictException) {
+        block()
     }
 
     suspend fun playlistTrackRefs(uuid: String): List<TagTrackRef> = Paging.fetchAll(100) { offset ->

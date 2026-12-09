@@ -6,6 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,7 +30,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -35,9 +43,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,10 +56,12 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +89,7 @@ import nl.tidalorg.albums.data.TagMatcher
 import nl.tidalorg.albums.playback.MediaIds
 import nl.tidalorg.albums.tidal.Album
 import nl.tidalorg.albums.tidal.DeviceLogin
+import nl.tidalorg.albums.tidal.Tag
 import nl.tidalorg.albums.tidal.TidalImages
 import nl.tidalorg.albums.tidal.Track
 
@@ -433,6 +446,13 @@ fun AlbumScreen(
             tracks = emptyList()
         }
     }
+    val snapshot by library.snapshot.collectAsState()
+    val refreshState by library.refreshState.collectAsState()
+    val albumTags = snapshot.tags.filter { album.id in it.albumIds }
+    var showTagDialog by rememberSaveable(album.id) { mutableStateOf(false) }
+    if (showTagDialog) {
+        TagDialog(library, album, snapshot, onDismiss = { showTagDialog = false })
+    }
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(
@@ -460,6 +480,13 @@ fun AlbumScreen(
                     }
                 }
             }
+            item {
+                AlbumTags(
+                    albumTags = albumTags,
+                    loggedIn = refreshState != RefreshState.LoggedOut,
+                    onEdit = { showTagDialog = true },
+                )
+            }
             when {
                 tracks == null -> item {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -478,6 +505,153 @@ fun AlbumScreen(
         }
     }
 }
+
+/** Tags van dit album, met een knop om ze te bewerken. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlbumTags(albumTags: List<Tag>, loggedIn: Boolean, onEdit: () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        albumTags.forEach { tag ->
+            SuggestionChip(onClick = onEdit, enabled = loggedIn, label = { Text("#${tag.name}") })
+        }
+        AssistChip(
+            onClick = onEdit,
+            enabled = loggedIn,
+            label = { Text(if (albumTags.isEmpty()) "Tags toevoegen" else "Tags") },
+            leadingIcon = { Icon(AppIcons.Label, contentDescription = null, Modifier.size(18.dp)) },
+        )
+    }
+}
+
+/**
+ * Tags van één album aan- en uitvinken, een nieuwe tag maken en lege tags verwijderen.
+ * Elke wijziging gaat direct naar Tidal (en daarmee naar de desktop-app).
+ */
+@Composable
+private fun TagDialog(library: Library, album: Album, snapshot: LibrarySnapshot, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf<String?>(null) } // tagnaam waar een wijziging voor loopt
+    var error by remember { mutableStateOf<String?>(null) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf<String?>(null) }
+
+    fun run(key: String, action: suspend () -> Unit) {
+        if (busy != null) return
+        busy = key
+        error = null
+        scope.launch {
+            try {
+                action()
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    fun create() = run(NEW_TAG) {
+        library.createTag(newName, album)
+        newName = ""
+    }
+
+    confirmDelete?.let { name ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("#$name verwijderen?") },
+            text = { Text("De tag bevat geen albums meer en verdwijnt ook uit de desktop-app.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = null
+                    run(name) { library.deleteTag(name) }
+                }) { Text("Verwijderen") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Annuleren") } },
+        )
+    }
+
+    AlertDialog(
+        // Niet sluiten midden in een wijziging (die zou dan half worden afgebroken)
+        onDismissRequest = { if (busy == null) onDismiss() },
+        title = { Text("Tags") },
+        text = {
+            Column {
+                Text(
+                    album.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    if (snapshot.tags.isEmpty()) {
+                        Text("Nog geen tags.", Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    snapshot.tags.forEach { tag ->
+                        val checked = album.id in tag.albumIds
+                        val count = snapshot.albums.count { it.id in tag.albumIds }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = busy == null) { run(tag.name) { library.setAlbumTag(album, tag.name, !checked) } },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                if (busy == tag.name) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Checkbox(checked = checked, onCheckedChange = null, enabled = busy == null)
+                            }
+                            Text("#${tag.name}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "$count",
+                                Modifier.padding(horizontal = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (count == 0) {
+                                IconButton(onClick = { confirmDelete = tag.name }, enabled = busy == null) {
+                                    Icon(AppIcons.Delete, contentDescription = "#${tag.name} verwijderen")
+                                }
+                            } else {
+                                Spacer(Modifier.width(48.dp))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Nieuwe tag") },
+                        prefix = { Text("#") },
+                        singleLine = true,
+                        enabled = busy == null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (newName.isNotBlank()) create() }),
+                    )
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        if (busy == NEW_TAG) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else IconButton(onClick = ::create, enabled = busy == null && newName.isNotBlank()) {
+                            Icon(AppIcons.Add, contentDescription = "Tag aanmaken")
+                        }
+                    }
+                }
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, enabled = busy == null) { Text("Klaar") } },
+    )
+}
+
+private const val NEW_TAG = "\u0000nieuw"
 
 @Composable
 private fun TrackRow(track: Track, current: Boolean, playing: Boolean, onClick: () -> Unit) {

@@ -1,5 +1,6 @@
 import sys
 import threading
+import time
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -51,8 +52,12 @@ with engine.connect() as _conn:
     if "artist_mbid" not in _cols:
         _conn.execute(text("ALTER TABLE albums ADD COLUMN artist_mbid TEXT"))
         _conn.commit()
-    if "tidal_playlist_id" not in [c["name"] for c in sa_inspect(engine).get_columns("tags")]:
+    _tag_cols = [c["name"] for c in sa_inspect(engine).get_columns("tags")]
+    if "tidal_playlist_id" not in _tag_cols:
         _conn.execute(text("ALTER TABLE tags ADD COLUMN tidal_playlist_id TEXT"))
+        _conn.commit()
+    if "synced_album_ids" not in _tag_cols:
+        _conn.execute(text("ALTER TABLE tags ADD COLUMN synced_album_ids JSON"))
         _conn.commit()
 
 # Data-correctie: extra Tidal-edities van dezelfde versie (stereo/Atmos)
@@ -77,7 +82,19 @@ def _startup_tidal_jobs():
     reconcile_all_tags()
 
 
-threading.Thread(target=_startup_tidal_jobs, daemon=True).start()
+# Tags die in de Android-app zijn gewijzigd binnenhalen terwijl de desktop-app draait
+TAG_SYNC_INTERVAL = 120
+
+
+def _tidal_jobs():
+    _startup_tidal_jobs()
+    while True:
+        time.sleep(TAG_SYNC_INTERVAL)
+        if tidal_service.is_logged_in():
+            reconcile_all_tags()
+
+
+threading.Thread(target=_tidal_jobs, daemon=True).start()
 
 app = FastAPI(title="Tidal Organizer", version="0.1.0")
 

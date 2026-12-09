@@ -63,15 +63,19 @@ object Parsing {
     fun albumTracksPage(body: String): List<Track> =
         json.parseToJsonElement(body).jsonObject.arr("items").mapNotNull { it.obj()?.let(::track) }
 
-    /** /playlists/{uuid}/items: items[] = { item: track, type }. */
+    /**
+     * /playlists/{uuid}/items: items[] = { item: track, type }. Eén ref per item, zodat de
+     * lijstpositie gelijk is aan de positie in de playlist (nodig om te verwijderen); een item
+     * zonder album (bv. een video) krijgt een lege ref.
+     */
     fun playlistTrackRefsPage(body: String): List<TagTrackRef> =
-        json.parseToJsonElement(body).jsonObject.arr("items").mapNotNull { el ->
-            val item = el.obj()?.get("item").obj() ?: return@mapNotNull null
-            val album = item["album"].obj() ?: return@mapNotNull null
+        json.parseToJsonElement(body).jsonObject.arr("items").map { el ->
+            val item = el.obj()?.get("item").obj()
+            val album = item?.get("album").obj()
             TagTrackRef(
-                albumId = album.str("id") ?: return@mapNotNull null,
-                albumTitle = album.str("title") ?: "",
-                artist = artistName(item),
+                albumId = album?.str("id") ?: "",
+                albumTitle = album?.str("title") ?: "",
+                artist = item?.let(::artistName) ?: "",
             )
         }
 
@@ -83,6 +87,12 @@ object Parsing {
             val id = data.str("uuid") ?: data.str("id") ?: return@mapNotNull null
             (o.str("name") ?: data.str("title") ?: data.str("name") ?: return@mapNotNull null) to id
         }
+
+    /** Antwoord van v2 create-playlist: { data: { uuid } } (soms zonder "data"-omhulsel). */
+    fun createdPlaylistUuid(body: String): String? {
+        val o = json.parseToJsonElement(body).jsonObject
+        return o["data"].obj()?.str("uuid") ?: o.str("uuid")
+    }
 
     /** /search?types=ALBUMS: albums.items[] = album. */
     fun searchAlbums(body: String): List<Album> =
@@ -142,3 +152,6 @@ class AuthException(msg: String) : Exception(msg)
 
 /** HTTP 404 (bv. album niet meer beschikbaar). Wordt niet opnieuw geprobeerd. */
 class NotFoundException(msg: String) : java.io.IOException(msg)
+
+/** HTTP 412: de playlist is gewijzigd sinds de ETag werd opgehaald. */
+class ConflictException(msg: String) : java.io.IOException(msg)
