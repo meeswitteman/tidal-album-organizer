@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nl.tidalorg.albums.data.AlbumSearch
 import nl.tidalorg.albums.data.ArtistIndex
@@ -87,6 +89,7 @@ import nl.tidalorg.albums.data.LibrarySnapshot
 import nl.tidalorg.albums.data.RefreshState
 import nl.tidalorg.albums.data.TagMatcher
 import nl.tidalorg.albums.playback.MediaIds
+import nl.tidalorg.albums.playback.PlaybackTime
 import nl.tidalorg.albums.tidal.Album
 import nl.tidalorg.albums.tidal.DeviceLogin
 import nl.tidalorg.albums.tidal.Tag
@@ -673,7 +676,7 @@ private fun TrackRow(track: Track, current: Boolean, playing: Boolean, onClick: 
             color = if (current) accent else MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            "%d:%02d".format(track.duration / 60, track.duration % 60),
+            PlaybackTime.format(track.duration * 1000L),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -719,6 +722,51 @@ fun MiniPlayer(player: PlayerConnection, albumCover: String?, onOpen: () -> Unit
                 }
                 IconButton(onClick = player::next, enabled = player.hasNext) { Icon(AppIcons.SkipNext, contentDescription = "Volgende") }
             }
+            Timeline(player)
         }
     }
+}
+
+/** Voortgang van de huidige track; tikken of slepen op de balk spoelt door. */
+@Composable
+private fun Timeline(player: PlayerConnection) {
+    // Positie bijwerken zolang er gespeeld wordt; bij pauze één keer
+    LaunchedEffect(player.isPlaying, player.currentMediaId) {
+        player.updatePosition()
+        while (player.isPlaying) {
+            delay(500)
+            player.updatePosition()
+        }
+    }
+    var dragging by remember { mutableStateOf<Float?>(null) } // positie (ms) tijdens slepen
+    val duration = player.durationMs
+    val shown = dragging?.toLong() ?: player.positionMs
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TimeText(PlaybackTime.format(shown))
+        Slider(
+            value = if (duration > 0) shown.coerceIn(0L, duration).toFloat() else 0f,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = {
+                dragging?.let { player.seekTo(it.toLong()) }
+                dragging = null
+            },
+            valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+            enabled = player.canSeek,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+        TimeText(if (duration > 0) PlaybackTime.format(duration) else "–:––")
+    }
+}
+
+@Composable
+private fun TimeText(text: String) {
+    Text(
+        text,
+        // Cijfers even breed: de tijden verspringen niet tijdens het afspelen
+        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

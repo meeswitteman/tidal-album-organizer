@@ -2,12 +2,16 @@ package nl.tidalorg.albums.ui
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import nl.tidalorg.albums.playback.MediaIds
@@ -25,6 +29,11 @@ class PlayerConnection(private val context: Context) {
     var hasPrevious by mutableStateOf(false); private set
     var hasNext by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null)
+
+    /** Afspeelpositie en duur van de huidige track (ms); de positie wordt bijgewerkt via [updatePosition]. */
+    var positionMs by mutableLongStateOf(0L); private set
+    var durationMs by mutableLongStateOf(0L); private set
+    var canSeek by mutableStateOf(false); private set
 
     /** Album uit de bibliotheek dat nu speelt (uit het media-ID). */
     val currentAlbumId: String?
@@ -63,6 +72,23 @@ class PlayerConnection(private val context: Context) {
         artist = c.mediaMetadata.artist?.toString() ?: ""
         hasPrevious = c.hasPreviousMediaItem()
         hasNext = c.hasNextMediaItem()
+        updatePosition()
+    }
+
+    /** Positie en duur opnieuw uitlezen (de UI roept dit periodiek aan tijdens het afspelen). */
+    @OptIn(UnstableApi::class)
+    fun updatePosition() {
+        val c = controller ?: return
+        // Duur uit de stream; tot die geladen is die uit de trackgegevens van Tidal
+        durationMs = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: c.mediaMetadata.durationMs ?: 0L
+        positionMs = c.currentPosition.coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        canSeek = durationMs > 0 && c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+    }
+
+    fun seekTo(ms: Long) {
+        val c = controller ?: return
+        c.seekTo(ms)
+        positionMs = ms
     }
 
     /** Hele album in de wachtrij, startend bij deze track (de service vult het album aan). */

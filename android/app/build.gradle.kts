@@ -21,8 +21,8 @@ android {
         applicationId = "nl.tidalorg.albums"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
         buildConfigField("String", "TIDAL_CLIENT_ID", "\"${localProp("tidal.clientId")}\"")
         buildConfigField("String", "TIDAL_CLIENT_SECRET", "\"${localProp("tidal.clientSecret")}\"")
     }

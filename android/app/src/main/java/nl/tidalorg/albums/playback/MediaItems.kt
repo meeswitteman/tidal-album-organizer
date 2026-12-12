@@ -3,8 +3,10 @@ package nl.tidalorg.albums.playback
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import nl.tidalorg.albums.tidal.Album
 import nl.tidalorg.albums.tidal.Tag
 import nl.tidalorg.albums.tidal.Track
@@ -130,6 +132,8 @@ object MediaItemFactory {
                     .build()
             ).build()
 
+    /** Met duur, zodat Android Auto en de minispeler de lengte al tonen voordat de stream geladen is. */
+    @OptIn(UnstableApi::class)
     fun track(context: Context, libraryAlbumId: String, track: Track, album: Album?): MediaItem =
         MediaItem.Builder()
             .setMediaId(MediaIds.track(libraryAlbumId, track.id))
@@ -141,6 +145,7 @@ object MediaItemFactory {
                     .setAlbumTitle(album?.title ?: track.albumTitle)
                     .setAlbumArtist(album?.artist)
                     .setTrackNumber(track.trackNumber)
+                    .apply { if (track.duration > 0) setDurationMs(track.duration * 1000L) }
                     .setArtworkUri(CoverProvider.uri(context, album?.cover ?: track.albumCover))
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
