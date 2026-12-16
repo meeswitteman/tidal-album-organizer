@@ -1,7 +1,7 @@
 # Tidal-albums (Android + Android Auto)
 
 Eenvoudige app voor je Tidal-favorieten: start met de lijst favoriete albums (direct uit
-de lokale cache, op de achtergrond bijgewerkt), filtert door op een tag te tikken (één tegelijk), toont albums of artiesten, zoekt (albums op titel, artiesten op naam) en speelt
+de lokale cache, op de achtergrond bijgewerkt), filtert door op een tag te tikken (één tegelijk) en op jaartal (kalenderknop: van–tot of een heel decennium), toont albums of artiesten, zoekt (albums op titel, artiesten op naam) en speelt
 albums af (play/pause, vorige/volgende, track kiezen, voortgangsbalk met tijden waarop je kunt tikken of slepen om door te spoelen; in Android Auto via de balk op het afspeelscherm). In Android Auto drie tabbladen:
 Favorieten (albums), Artiesten (A–Z, letterbalk op artiestnaam → albums) en Tags (`#tags` → albums); album → tracks.
 De zoekknop in Android Auto vindt artiesten op naam en albums op titel.

@@ -40,10 +40,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -77,8 +80,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -88,6 +93,7 @@ import nl.tidalorg.albums.data.Library
 import nl.tidalorg.albums.data.LibrarySnapshot
 import nl.tidalorg.albums.data.RefreshState
 import nl.tidalorg.albums.data.TagMatcher
+import nl.tidalorg.albums.data.YearFilter
 import nl.tidalorg.albums.playback.MediaIds
 import nl.tidalorg.albums.playback.PlaybackTime
 import nl.tidalorg.albums.tidal.Album
@@ -177,9 +183,18 @@ fun LibraryScreen(
     onSearchOpen: (Boolean) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
+    years: IntRange?,
+    onYears: (IntRange?) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val tagged = remember(snapshot, selectedTags) { TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags) }
+    val yearBounds = remember(snapshot) { YearFilter.bounds(snapshot.albums) }
+    var showYearDialog by rememberSaveable { mutableStateOf(false) }
+    if (showYearDialog && yearBounds != null) {
+        YearDialog(yearBounds, years, onApply = { onYears(it); showYearDialog = false }, onDismiss = { showYearDialog = false })
+    }
+    val tagged = remember(snapshot, selectedTags, years) {
+        YearFilter.filter(TagMatcher.filter(snapshot.albums, snapshot.tags, selectedTags), years)
+    }
     // Albums zoeken op titel, artiesten op naam
     val albums = remember(tagged, query) { AlbumSearch.byTitle(tagged, query) }
     val artists = remember(tagged, query) { AlbumSearch.byArtist(ArtistIndex.group(tagged), query) }
@@ -215,6 +230,15 @@ fun LibraryScreen(
                 actions = {
                     IconButton(onClick = { onSearchOpen(true) }) {
                         Icon(AppIcons.Search, contentDescription = "Zoeken")
+                    }
+                    if (yearBounds != null) {
+                        IconButton(onClick = { showYearDialog = true }) {
+                            Icon(
+                                AppIcons.DateRange,
+                                contentDescription = "Filter op jaartal",
+                                tint = if (years != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
                     }
                     IconButton(onClick = onRefresh, enabled = refreshState != RefreshState.Running) {
                         Icon(AppIcons.Refresh, contentDescription = "Bijwerken")
@@ -252,12 +276,28 @@ fun LibraryScreen(
             }
         }
 
-        if (snapshot.tags.isNotEmpty()) {
+        if (snapshot.tags.isNotEmpty() || years != null) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
+                // Actief jaarfilter vooraan: tik om aan te passen, kruisje om te wissen
+                if (years != null) item {
+                    InputChip(
+                        selected = true,
+                        onClick = { showYearDialog = true },
+                        label = { Text(YearFilter.label(years)) },
+                        leadingIcon = { Icon(AppIcons.DateRange, contentDescription = null, Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            Icon(
+                                AppIcons.Close,
+                                contentDescription = "Jaarfilter wissen",
+                                Modifier.size(18.dp).clickable { onYears(null) },
+                            )
+                        },
+                    )
+                }
+                if (snapshot.tags.isNotEmpty()) item {
                     FilterChip(
                         selected = selectedTags.isEmpty(),
                         onClick = onClearTags,
@@ -281,7 +321,9 @@ fun LibraryScreen(
                     when {
                         refreshState == RefreshState.Running -> "Favorieten laden…"
                         query.isNotBlank() -> "Niets gevonden voor “${query.trim()}”"
+                        selectedTags.isNotEmpty() && years != null -> "Geen albums met deze tag uit ${YearFilter.label(years)}"
                         selectedTags.isNotEmpty() -> "Geen albums met deze tag"
+                        years != null -> "Geen albums uit ${YearFilter.label(years)}"
                         else -> "Geen favorieten gevonden"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -301,6 +343,57 @@ fun LibraryScreen(
             }
         }
     }
+}
+
+/** Periode kiezen met een schuifbalk (per jaar) of in één tik een heel decennium. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun YearDialog(bounds: IntRange, current: IntRange?, onApply: (IntRange?) -> Unit, onDismiss: () -> Unit) {
+    val start = current?.let { maxOf(it.first, bounds.first)..minOf(it.last, bounds.last) } ?: bounds
+    var range by remember { mutableStateOf(start.first.toFloat()..start.last.toFloat()) }
+    val chosen = range.start.toInt()..range.endInclusive.toInt()
+    val decades = (bounds.first / 10 * 10..bounds.last step 10).toList()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Jaartal") },
+        text = {
+            Column {
+                Text(
+                    YearFilter.label(chosen),
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
+                if (bounds.first < bounds.last) {
+                    RangeSlider(
+                        value = range,
+                        onValueChange = { range = it.start.roundToInt().toFloat()..it.endInclusive.roundToInt().toFloat() },
+                        valueRange = bounds.first.toFloat()..bounds.last.toFloat(),
+                        steps = bounds.last - bounds.first - 1,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    decades.forEach { d ->
+                        val decade = maxOf(d, bounds.first)..minOf(d + 9, bounds.last)
+                        FilterChip(
+                            selected = chosen == decade,
+                            onClick = { range = decade.first.toFloat()..decade.last.toFloat() },
+                            label = { Text("jaren ${"%02d".format(d % 100)}") },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            // Het hele bereik kiezen is hetzelfde als geen filter
+            TextButton(onClick = { onApply(if (chosen == bounds) null else chosen) }) { Text("Toepassen") }
+        },
+        dismissButton = {
+            if (current != null) TextButton(onClick = { onApply(null) }) { Text("Wissen") }
+            else TextButton(onClick = onDismiss) { Text("Annuleren") }
+        },
+    )
 }
 
 /** Zoekbalk in plaats van de titelbalk: zoekt op artiest en titel terwijl je typt. */

@@ -83,11 +83,15 @@ private fun App(library: Library, player: PlayerConnection) {
     var artistView by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    // Jaarfilter (van–tot); twee losse getallen zodat het een schermrotatie overleeft
+    var yearFrom by rememberSaveable { mutableStateOf<Int?>(null) }
+    var yearTo by rememberSaveable { mutableStateOf<Int?>(null) }
+    val years = yearFrom?.let { from -> yearTo?.let { to -> from..to } }
     // Buiten de schermen bewaard, zodat terug van een album/artiest op dezelfde plek uitkomt
     val albumListState = rememberLazyListState()
     val artistListState = rememberLazyListState()
-    // Andere tag of zoekvraag: beide lijsten weer bovenaan
-    LaunchedEffect(selectedTags, query) {
+    // Andere tag, zoekvraag of periode: beide lijsten weer bovenaan
+    LaunchedEffect(selectedTags, query, years) {
         albumListState.scrollToItem(0)
         artistListState.scrollToItem(0)
     }
@@ -137,6 +141,11 @@ private fun App(library: Library, player: PlayerConnection) {
                 onSearchOpen = { searchOpen = it },
                 query = query,
                 onQueryChange = { query = it },
+                years = years,
+                onYears = {
+                    yearFrom = it?.first
+                    yearTo = it?.last
+                },
                 contentPadding = padding,
             )
         }
